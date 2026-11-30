@@ -23,6 +23,7 @@ from eegpipe.utils.logging_utils import get_logger
 
 DEV_ARMS = ["raw_dev5", "subject_standardised_dev5", "adaptive_kalman_qr3e-05_blk1_dev5",
             "adaptive_rls_L8_lam0.9999_dev5"]
+PRIMARY_ARM = "adaptive_kalman_qr3e-05_blk1"
 EVAL_ARMS = ["raw", "subject_standardised", "adaptive_kalman_qr3e-05_blk1",
              "adaptive_rls_L8_lam0.9999", "adaptive_nlms_L8_mu0.005"]  # arms without results are skipped
 
@@ -33,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=str, default=None)
     parser.add_argument("--dev-arms", nargs="+", default=DEV_ARMS)
     parser.add_argument("--eval-arms", nargs="+", default=EVAL_ARMS)
+    parser.add_argument("--diff-tags", nargs="+", default=["", "_all18"],
+                        help="arm-name suffixes for the per-patient difference figure (one figure per tag found)")
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -65,12 +68,54 @@ def main(argv: list[str] | None = None) -> int:
         if present:
             jobs.append((f"fig_per_patient_{name}", lambda p=present, n=name, t=label:
                          fg.fig_per_patient_auc(per_patient, p, out_dir / f"{n}.png", t)))
-    comparison = read(tables / "arm_comparison.csv")
-    if comparison is not None:
-        jobs.append(("fig_forest", lambda: fg.fig_forest(comparison, out_dir / "forest_auc.png")))
-    event = read(tables / "event_per_patient.csv")
-    if event is not None:
-        jobs.append(("fig_event_tradeoff", lambda: fg.fig_event_tradeoff(event, out_dir / "event_tradeoff.png")))
+    fresh_arms = [f"{a}_all18" for a in ("raw", "subject_standardised", PRIMARY_ARM)]
+    if all(any(a == key[0] for key in per_patient) for a in fresh_arms):
+        jobs.append(("fig_per_patient_fresh", lambda: fg.fig_per_patient_auc(
+            per_patient, fresh_arms, out_dir / "fresh_auc.png",
+            "Fresh test cohort (nested LOSO over 18 patients)", patients=fg.FRESH_PATIENTS)))
+    # The 10-patient and the 18-patient comparisons are saved under different names so one never
+    # overwrites the other (copy arm_comparison.csv after each compare_arms run).
+    ten = read(tables / "arm_comparison_10patient.csv")
+    if ten is None:
+        ten = read(tables / "arm_comparison.csv")
+    if ten is not None:
+        jobs.append(("fig_forest", lambda: fg.fig_forest(ten, out_dir / "forest_auc.png",
+                                                         subsets=("all", "dev", "eval"))))
+    all18 = read(tables / "arm_comparison_all18.csv")
+    if all18 is not None:
+        jobs.append(("fig_forest_all18", lambda: fg.fig_forest(
+            all18, out_dir / "forest_auc_all18.png", subsets=("all", "dev", "eval"),
+            subset_names={"eval": "non-dev"})))
+    for tag in args.diff_tags:
+        arm, ref = f"{PRIMARY_ARM}{tag}", f"subject_standardised{tag}"
+        if any(key[0] == arm for key in per_patient) and any(key[0] == ref for key in per_patient):
+            name = f"patient_diff{tag}.png"
+            jobs.append((f"fig_patient_differences{tag}", lambda a=arm, r=ref, n=name:
+                         fg.fig_patient_differences(per_patient, a, r, out_dir / n)))
+    hardware = read(tables / "hardware_table.csv")
+    if hardware is not None:
+        jobs.append(("fig_cost", lambda: fg.fig_cost(hardware, out_dir / "cost.png")))
+    # Two event tables: the unsmoothed one and the one with the frozen post-processing
+    # (tools/event_report.py --tag pp_frozen). Their titles say which is which, so they are never mixed up.
+    for table_name, fig_name, title in (
+        ("event_per_patient.csv", "event_tradeoff.png",
+         "Event-level trade-off, no post-processing\n(upper left is better)"),
+        ("event_per_patient_pp_frozen.csv", "event_tradeoff_frozen.png",
+         "Event-level trade-off, frozen post-processing\n(3 windows, 8 s merge; upper left is better)"),
+    ):
+        event = read(tables / table_name)
+        if event is not None:
+            jobs.append((f"fig_event_tradeoff[{table_name}]",
+                         lambda e=event, n=fig_name, t=title: fg.fig_event_tradeoff(e, out_dir / n, title=t)))
+    event18 = read(tables / "event_per_patient_all18_pp_frozen.csv")
+    if event18 is not None:
+        jobs.append(("fig_event_tradeoff_all18", lambda: fg.fig_event_tradeoff(
+            event18, out_dir / "event_tradeoff_all18_frozen.png",
+            title="Event-level trade-off, 18 patients, frozen post-processing\n(upper left is better)")))
+        fresh_only = event18[event18["patient"].isin(fg.FRESH_PATIENTS)]
+        jobs.append(("fig_event_tradeoff_fresh", lambda: fg.fig_event_tradeoff(
+            fresh_only, out_dir / "event_tradeoff_fresh_frozen.png",
+            title="Event-level trade-off, fresh cohort (43 seizures)\nfrozen post-processing; upper left is better")))
     direction = read(tables / "feature_direction_summary.csv", index_col=0)
     if direction is not None:
         jobs.append(("fig_direction", lambda: fg.fig_direction(direction, out_dir / "direction.png")))

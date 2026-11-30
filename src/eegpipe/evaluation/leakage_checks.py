@@ -87,10 +87,16 @@ def label_shuffle_check(
     cfg: dict,
     n_test_patients: int = 3,
     seed: int = 0,
+    arm: str = "raw",
+    exclude_calibration: bool = False,
 ) -> float:
     """L8: shuffling TRAINING labels should destroy predictive signal.
 
-    Runs `run_loso` with `shuffle_train_labels=True` (arm `raw`, the most neutral choice),
+    Runs `run_loso` with `shuffle_train_labels=True` (arm `raw` by default, the most neutral choice;
+    `arm="subject_standardised"` checks the standardised arm the same way: the features are first
+    passed through `apply_arm`, because `run_loso` only uses the arm as a label). The raw arm is left
+    exactly as it was unless `exclude_calibration=True`, which applies `apply_arm` to it as well so
+    that the same windows are scored as for the standardised arm,
     restricted to `n_test_patients` held-out patients chosen deterministically from `seed` --
     this is a fast sanity check, not a full run. Returns the mean AUC across those patients.
 
@@ -99,6 +105,10 @@ def label_shuffle_check(
     result far from 0.5 means labels are leaking into training some other way, and every
     other result in the project should be treated as suspect until that's found.
     """
+    if arm != "raw" or exclude_calibration:
+        from eegpipe.models.normalisation import apply_arm  # local import: avoids a circular import
+
+        df = apply_arm(df, arm, cfg)
     rng = np.random.default_rng(seed)
     all_patients = np.sort(df["patient"].unique())
     n_test_patients = min(n_test_patients, len(all_patients))
@@ -109,7 +119,7 @@ def label_shuffle_check(
         feature_cols,
         model_name,
         cfg,
-        arm="raw",
+        arm=arm,
         patients=test_patients,
         shuffle_train_labels=True,
     )

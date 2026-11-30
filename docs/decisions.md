@@ -194,3 +194,144 @@ Short, dated record of design choices that the final report must state explicitl
   aligns the file with the 2026-11-23 freeze. Existing result files carry the full setting in their
   names, so none depends on these defaults.
 - The full unit suite (457 tests) passes with the new file.
+
+## 2026-11-26 · New cohort indexed: all eight selected patients passed, no replacement used
+
+- A first run of `01_download_and_index.py` was interrupted by a network failure. Seven EDF
+  downloads failed (reason `download_failed`) and the run excluded chb23 for "no usable seizure
+  file". A failed download is not one of the cohort rules fixed on this date, so it does not trigger
+  the replacement order. The command was rerun and all seven files downloaded.
+- **Final cohort (rerun, 20:24 local):** chb11, chb16, chb17, chb18, chb19, chb20, chb22, chb23;
+  50 files, 57.21 h, 33 seizure-bearing files, about 3.8 GB of preprocessed cache. No file failed
+  the channel check. None of the replacement patients (chb14, 13, 24, 12, 15) is used.
+- No model output exists for any of these patients.
+
+## 2026-11-27 · Fresh-cohort analysis script fixed before the 18-patient LOSO is scored
+
+- `tools/fresh_cohort_report.py` (with `tests/test_fresh_cohort_report.py`) implements the primary
+  test exactly as fixed on 2026-11-26: Kalman minus standardised window AUC on chb11, 16, 17, 18, 19,
+  20, 22, 23; RF and SVM separately; exact two-sided Wilcoxon across patients; 10,000-resample
+  patient bootstrap; level 0.025 each. Secondary rows: Kalman vs raw and raw vs standardised.
+- **Verdict rule (fixed here):** if the smallest attainable p at the observed number of non-zero
+  pairs exceeds 0.025, the test is reported as unable to reach significance; otherwise p < 0.025
+  gives a directional "significant" statement and anything else "no evidence of a difference".
+- The 18-patient LOSO is to be run with a tag (e.g. `--tag all18`) so the existing ten-patient
+  tables are not overwritten; the script takes the tag as `--suffix`.
+- Check on seen data: run on chb06-chb10 it reproduces the `compare_arms` evaluation rows (RF +0.007,
+  p 0.812; SVM +0.047, p 0.812).
+- Per-patient reading of those seen data: the Kalman AUC advantage on chb06-chb10 comes from chb06
+  (+0.129 RF, +0.256 SVM) and, for the SVM, chb09 (+0.264); it is negative on chb07, chb08 and
+  chb10 for both classifiers. This is stated in advance so that the fresh-cohort result is read
+  against it.
+
+## 2026-11-27 · Fresh cohort processed; one data property noted before any model output
+
+- Preprocessing (50 of 50 files), the Kalman filter at the frozen setting (`kalman_qr3e-05_blk1`, 50 of
+  50 files), windowing and raw and Kalman features all completed without failures.
+- **Windows:** 102,797 in total, 1,264 ictal (fraction 0.0123). Per patient (windows / ictal): chb11
+  10,414 / 399; chb16 14,366 / 29; chb17 9,000 / 143; chb18 13,713 / 148; chb19 8,858 / 113; chb20
+  15,069 / 135; chb22 8,983 / 96; chb23 22,394 / 201.
+- **Observation:** chb16 has 10 annotated seizures but only 29 ictal windows (0.2%). A window counts
+  as ictal only if it lies fully inside a seizure, so very short seizures give few or no ictal windows,
+  and event-level detection under the frozen post-processing (three consecutive windows, a span of
+  8 s) may be close to impossible for them.
+- **Decision (made before any model output exists):** chb16 stays in the cohort, as the cohort rule
+  requires. Its per-patient AUC rests on 29 ictal windows and its event-level result may be
+  uninformative; both are stated as limitations in the report. A sensitivity analysis without chb16
+  is reported next to the primary test, and the primary test itself is not changed.
+
+## 2026-11-27 · Fresh-cohort primary result (test fixed on 2026-11-26)
+
+- **Primary (Kalman minus standardised window AUC, chb11, 16, 17, 18, 19, 20, 22, 23; exact Wilcoxon,
+  patient bootstrap, level 0.025):** RF -0.023 (95% CI -0.075 to +0.023, p 0.547, Kalman better in
+  4 of 8); SVM -0.031 (-0.128 to +0.070, p 0.641, better in 3 of 8). Smallest attainable p was 0.008.
+  Verdict by the fixed rule: **no evidence of a difference** for either classifier.
+- **Sensitivity without chb16 (7 patients):** RF -0.014 (p 0.938), SVM 0.000 (p 1.0): same verdict.
+- **Per-patient AUC difference (RF / SVM):** chb11 -0.164 / -0.196; chb16 -0.090 / -0.250; chb17
+  -0.048 / -0.101; chb18 +0.070 / +0.226; chb19 +0.005 / -0.003; chb20 +0.042 / +0.051; chb22
+  +0.004 / +0.039; chb23 -0.007 / -0.014.
+- **Secondary (8 patients):** Kalman vs raw RF -0.006 (p 0.945), SVM -0.037 (p 0.641); raw vs
+  standardised RF -0.017 (p 0.383), SVM +0.006 (p 0.742). None significant.
+- **All 18 patients, Kalman minus standardised (exploratory, same tables):** RF -0.002 (-0.037 to
+  +0.036, p 0.671); SVM -0.027 (-0.089 to +0.031, p 0.495). Without chb06 (17 patients): RF -0.013
+  (p 0.378), SVM -0.037 (p 0.329). In these tables `compare_arms` labels every patient outside
+  chb01-05 as "eval" (13 patients: chb06-10 and the eight fresh patients); this is not the original
+  evaluation set and must not be described as such in the report.
+- **Event level, 18 patients (102 seizures), frozen post-processing, detected / mean FA per hour /
+  median latency:** Kalman RF 74 / 6.6 / 9 s, SVM 80 / 14.2 / 9 s; standardised RF 72 / 6.2 / 13 s,
+  SVM 68 / 7.6 / 10 s; raw RF 67 / 11.9 / 14 s, SVM 78 / 18.2 / 8 s.
+- **Reading:** the confirmatory test does not support the hypothesis that the Kalman stage improves
+  on per-patient standardisation on unseen patients. With eight patients the intervals are wide, so
+  neither a modest gain nor a loss of the size seen can be excluded. The claim made in the report is
+  therefore comparability without calibration, not superiority.
+
+## 2026-11-27 · Label-shuffle on the 18-patient Kalman features: two draws far below 0.5
+
+- Run: `check_label_shuffle.py --setting kalman_qr3e-05_blk1 --seeds 10 11 12` (three held-out patients
+  per draw). AUC: SVM 0.394 / 0.243 / 0.445, RF 0.398 / 0.302 / 0.493. Seed 11 (held-out chb03, chb19,
+  chb22) gave SVM 0.243 and RF 0.302 and the tool flagged both.
+- **All 18 draws so far** (development run on raw and Kalman, plus these): range 0.24-0.61, mean 0.447,
+  none above 0.61; 15 of 18 inside the pre-set band, the 3 outside all far below chance; 13 of 18
+  below 0.5 (two-sided sign test p 0.096).
+- **Interpretation, fixed before further runs:** leakage would raise the AUC above 0.5, and no draw
+  does. The downward tendency is weak and is not explained. A hypothesis, not a finding: a model
+  trained on shuffled labels is arbitrary, and because seizure windows are extreme in
+  amplitude-related features, an arbitrary direction can score far from 0.5 on a few held-out
+  patients in either direction.
+- **Control to run (background):** the same seeds on raw features, `check_label_shuffle.py --seeds 10
+  11 12`. If the same held-out patients score low on raw features, the effect belongs to those
+  patients and to shuffled-label models, not to the Kalman features. All draws are reported.
+
+## 2026-11-27 · Event-level results on the fresh patients alone (secondary, descriptive)
+
+- Frozen post-processing (3 windows, 8 s merge, no refractory period), chb11, 16, 17, 18, 19, 20, 22,
+  23, 43 seizures; detected / mean FA per hour / median latency: Kalman RF 29 / 7.8 / 8 s, SVM 30 /
+  11.9 / 9 s; standardised RF 27 / 7.2 / 18 s, SVM 24 / 9.3 / 10 s; raw RF 21 / 1.7 / 16.5 s, SVM 24 /
+  6.0 / 17 s.
+- Kalman detects the most seizures and alarms earliest (median 8 s is the structural minimum for
+  three consecutive windows); raw features raise the fewest alarms but detect the fewest seizures.
+  No test was run; the differences are two to six seizures out of 43 and do not change the verdict
+  of the primary window-level test (no evidence of a difference).
+
+## 2026-11-28 · Raw-feature control for the label-shuffle check; a small downward offset is confirmed
+
+- Run: `check_label_shuffle.py --seeds 10 11 12` on raw features, the same held-out patients as the Kalman
+  run (seed 10: chb05, chb22, chb17; seed 11: chb03, chb19, chb22; seed 12: chb05, chb10, chb23).
+  AUC: SVM 0.324 (flagged) / 0.461 / 0.419; RF 0.485 / 0.530 / 0.500.
+- **The hypothesis written on 2026-11-27 is not supported:** the very low seed-11 values of the Kalman
+  features (SVM 0.243, RF 0.302) were not reproduced with raw features (0.461, 0.530), so they do not
+  belong to those held-out patients alone.
+- **All 24 draws (12 raw, 12 Kalman):** mean 0.449, SD 0.09, range 0.24-0.61, none above 0.61; 4 outside
+  the 0.35-0.65 band, all below; 17 of 23 below 0.5 (one tie), two-sided sign test p 0.035 (optimistic,
+  because draws share patients). Raw features: mean 0.474, 7 of 12 below 0.5; Kalman features: mean
+  0.423, 10 of 12 below. The difference between the two feature sets was not tested (12 draws each).
+- **Interpretation:** no draw is inflated, so there is no sign of leakage. A small downward offset of
+  the chance-level AUC (about 0.05) exists in this pipeline for both feature sets and is not
+  explained; it is larger with the Kalman features. It can matter for the primary conclusion only if it
+  differs between the Kalman and the standardised arm by an amount comparable to the confidence
+  interval of the primary test (RF -0.075 to +0.023).
+- **Check added:** `check_label_shuffle.py --arm subject_standardised` (default unchanged). To run on
+  seeds 10-12 for the same-draw comparison. **Reading rule, fixed before the run:** if the standardised
+  arm's mean null AUC on these seeds lies within 0.05 of the Kalman value (0.379), no arm-specific
+  offset is claimed; if it is higher by more than 0.05, the report states a possible bias against the
+  Kalman arm of that size. The primary result is reported unchanged in either case.
+
+## 2026-11-29 · The first standardised-arm label-shuffle run was invalid; the check is fixed and rerun
+
+- **What happened:** `check_label_shuffle.py --arm subject_standardised --seeds 10 11 12` returned
+  SVM 0.324 / 0.461 / 0.419 and RF 0.485 / 0.530 / 0.500, identical to three decimals to the raw-feature run
+  of the same seeds. Cause: `run_loso` only uses `arm` as a label for its output tables, and the new
+  `--arm` option passed the label without applying the arm's normalisation, so the "standardised" run was
+  the raw run under another name. It says nothing about the standardised arm and must not be quoted.
+- **By-product:** identical numbers for identical seeds confirm that the check is deterministic.
+- **Fix:** for any arm other than raw, `label_shuffle_check` now passes the features through
+  `apply_arm` (calibration windows marked and excluded, per-patient standardisation) before `run_loso`;
+  the raw default is unchanged. A new flag `--exclude-calibration` applies the same marking to the raw
+  arm so that two arms can be compared on identical scored windows. A regression test checks that the
+  features really change with the arm.
+- **Clean-up:** the six rows with `arm = subject_standardised` that this run appended to
+  `results/tables/label_shuffle.csv` are removed before the rerun.
+- **Reading rule of 2026-11-28 stands.** One caveat is added: the standardised arm now excludes the
+  calibration windows (the first 300 interictal windows) from scoring, whereas the earlier raw and
+  Kalman draws scored all windows, so the comparison is approximate; the margin of 0.05 is read with
+  that in mind.
