@@ -88,3 +88,25 @@ def test_compare_arms_can_exclude_patients(tmp_cfg, tmp_path, write_cfg):
     assert tool.main(["--config", str(cfg_path), "--reference", "ref", "--exclude", "chb03"]) == 0
     result = pd.read_csv(tables / "arm_comparison.csv")
     assert set(result.loc[result["subset"] == "all", "n_patients"]) == {4}
+
+
+def test_label_shuffle_arm_option_is_logged(tmp_cfg, tmp_path, write_cfg):
+    cfg = copy.deepcopy(tmp_cfg)
+    cfg["evaluation"]["tuning"]["mode"] = "fixed"
+    df = make_synthetic_features(cfg, n_patients=4, windows_per_patient=600, effect=1.5,
+                                 patient_shift=0.0, seed=0)
+    features_dir = Path(cfg["paths"]["features"])
+    features_dir.mkdir(parents=True, exist_ok=True)
+    for case, part in df.groupby("case"):
+        part.to_parquet(features_dir / f"{case}.parquet", index=False)
+    index = df.groupby(["patient", "case"], as_index=False).agg(file=("file", "first"))
+    index["include"] = True
+    file_index_csv(cfg).parent.mkdir(parents=True, exist_ok=True)
+    index.to_csv(file_index_csv(cfg), index=False)
+    cfg_path = write_cfg(cfg, tmp_path / "cfg.yaml")
+    tool = load_tool("check_label_shuffle")
+    code = tool.main(["--config", str(cfg_path), "--models", "svm", "--seeds", "0", "--n-test", "2",
+                      "--arm", "subject_standardised"])
+    assert code in (0, 1)
+    log = pd.read_csv(Path(cfg["paths"]["tables"]) / "label_shuffle.csv")
+    assert log["arm"].iloc[-1] == "subject_standardised"

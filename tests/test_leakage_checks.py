@@ -182,3 +182,38 @@ def test_unknown_model_name_raises(df, feature_cols, cfg):
 def test_label_shuffle_auc_is_near_chance(df, feature_cols, cfg, model_name):
     auc = label_shuffle_check(df, feature_cols, model_name, cfg, n_test_patients=3, seed=0)
     assert 0.35 <= auc <= 0.65
+
+
+@pytest.mark.parametrize("arm", ["raw", "subject_standardised"])
+def test_label_shuffle_accepts_both_arms(df, feature_cols, cfg, arm):
+    auc = label_shuffle_check(df, feature_cols, "svm", cfg, n_test_patients=3, seed=0, arm=arm)
+    assert 0.35 <= auc <= 0.65
+
+
+def test_label_shuffle_arm_really_changes_the_features(monkeypatch, df, feature_cols, cfg):
+    """The arm must reach the features, not only the output label (run_loso uses `arm` as a label)."""
+    import eegpipe.evaluation.leakage_checks as lc
+
+    seen = {}
+    real = lc.run_loso
+
+    def spy(frame, *args, **kwargs):
+        seen["df"] = frame
+        return real(frame, *args, **kwargs)
+
+    monkeypatch.setattr(lc, "run_loso", spy)
+    original = df[feature_cols].to_numpy()
+
+    label_shuffle_check(df, feature_cols, "svm", cfg, n_test_patients=3, seed=0, arm="raw")
+    assert np.allclose(seen["df"][feature_cols].to_numpy(), original)
+    assert "is_calibration" not in seen["df"].columns  # default behaviour is unchanged
+
+    label_shuffle_check(df, feature_cols, "svm", cfg, n_test_patients=3, seed=0, arm="subject_standardised")
+    standardised = seen["df"]
+    assert "is_calibration" in standardised.columns
+    assert not np.allclose(standardised[feature_cols].to_numpy(), original)
+
+    label_shuffle_check(df, feature_cols, "svm", cfg, n_test_patients=3, seed=0, arm="raw",
+                        exclude_calibration=True)
+    assert "is_calibration" in seen["df"].columns
+    assert np.allclose(seen["df"][feature_cols].to_numpy(), original)  # marked, but not standardised

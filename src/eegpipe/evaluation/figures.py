@@ -25,8 +25,8 @@ DPI = 150
 
 
 def pretty_arm(arm: str) -> str:
-    """Readable legend name for an arm label such as ``adaptive_kalman_qr3e-05_blk1_dev5``."""
-    name = re.sub(r"_dev\d+$", "", arm)
+    """Readable legend name for an arm label such as ``adaptive_kalman_qr3e-05_blk1_dev5`` (or ``_all18``)."""
+    name = re.sub(r"_(?:dev|all)\d+$", "", arm)
     suffix = ""
     if name.endswith("_standardised") and name.startswith("adaptive_"):
         name, suffix = name[: -len("_standardised")], " + standardised"
@@ -53,7 +53,7 @@ def arm_color(arm: str) -> str:
 
 def is_standardised_variant(arm: str) -> bool:
     """Adaptive arm with per-patient standardisation on top (drawn hatched, same colour as its base)."""
-    return arm.startswith("adaptive_") and re.sub(r"_dev\d+$", "", arm).endswith("_standardised")
+    return arm.startswith("adaptive_") and re.sub(r"_(?:dev|all)\d+$", "", arm).endswith("_standardised")
 
 
 def _save(fig, out: str | Path) -> Path:
@@ -150,7 +150,15 @@ def fig_stage_a(stage_a: pd.DataFrame, by_feature: pd.DataFrame | None, out: str
     return _save(fig, out)
 
 
-def fig_per_patient_auc(tables: dict, arms: list[str], out: str | Path, title: str = "") -> Path:
+def _restrict_matrix(matrix: pd.DataFrame, patients: list[str]) -> pd.DataFrame:
+    """Keep only ``patients`` and recompute the final mean row over them."""
+    body = matrix.drop(index="mean", errors="ignore")
+    body = body.loc[[p for p in patients if p in body.index]]
+    return pd.concat([body, body.mean().to_frame("mean").T])
+
+
+def fig_per_patient_auc(tables: dict, arms: list[str], out: str | Path, title: str = "",
+                        patients: list[str] | None = None) -> Path:
     """Grouped bars of per-patient AUC (one panel per model) with a mean group at the end.
 
     Adaptive arms with standardisation on top are hatched in the colour of their base arm.
@@ -160,6 +168,8 @@ def fig_per_patient_auc(tables: dict, arms: list[str], out: str | Path, title: s
     handles = {}
     for ax, model in zip(axes[:, 0], models):
         matrix = per_patient_matrix(tables, model, "auc", arms)
+        if patients is not None:
+            matrix = _restrict_matrix(matrix, patients)
         x = np.arange(len(matrix.index))
         width = 0.8 / len(matrix.columns)
         for i, arm in enumerate(matrix.columns):
@@ -184,10 +194,15 @@ def fig_per_patient_auc(tables: dict, arms: list[str], out: str | Path, title: s
 
 
 def fig_forest(comparison: pd.DataFrame, out: str | Path, metric: str = "auc",
-               subsets: tuple[str, ...] = ("dev", "eval")) -> Path:
-    """Paired differences (arm minus reference) with bootstrap intervals, per model and subset."""
+               subsets: tuple[str, ...] = ("dev", "eval"), subset_names: dict[str, str] | None = None) -> Path:
+    """Paired differences (arm minus reference) with bootstrap intervals, per model and subset.
+
+    ``subset_names`` renames subsets in the labels, e.g. ``{"eval": "non-dev"}`` when the table's
+    "eval" group is every patient outside the development set (the 18-patient comparison).
+    """
     data = comparison[(comparison["metric"] == metric) & comparison["subset"].isin(subsets)].copy()
-    data["label"] = data["arm"].map(pretty_arm) + " [" + data["subset"] + ", n=" + data["n_patients"].astype(str) + "]"
+    shown = data["subset"].map(lambda s: (subset_names or {}).get(s, s))
+    data["label"] = data["arm"].map(pretty_arm) + " [" + shown + ", n=" + data["n_patients"].astype(str) + "]"
     models = sorted(data["model"].unique())
     reference = pretty_arm(str(data["reference"].iloc[0])) if len(data) else ""
     fig, axes = plt.subplots(1, len(models), figsize=(6.2 * len(models), 0.45 * (len(data) / max(1, len(models))) + 1.8),
@@ -201,10 +216,96 @@ def fig_forest(comparison: pd.DataFrame, out: str | Path, metric: str = "auc",
         ax.set_yticks(y, part["label"], fontsize=7)
         ax.set_title(model.upper())
         ax.set_xlabel(f"{metric.upper()} difference vs {reference}")
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=6))
     return _save(fig, out)
 
 
-def fig_event_tradeoff(event: pd.DataFrame, out: str | Path) -> Path:
+DEV_PATIENTS = [f"chb{i:02d}" for i in range(1, 6)]
+EVAL_PATIENTS = [f"chb{i:02d}" for i in range(6, 11)]
+FRESH_PATIENTS = ["chb11", "chb16", "chb17", "chb18", "chb19", "chb20", "chb22", "chb23"]
+GROUP_COLORS = {"dev": "#9ecae1", "eval": "#3182bd", "fresh": "#d95f02"}
+GROUP_LABELS = {"dev": "development (chb01-05)", "eval": "evaluation (chb06-10)", "fresh": "fresh test cohort"}
+
+
+def patient_group(patient: str) -> str:
+    """Which set a patient belongs to: development, evaluation or the fresh test cohort."""
+    if patient in DEV_PATIENTS:
+        return "dev"
+    return "eval" if patient in EVAL_PATIENTS else "fresh"
+
+
+def fig_patient_differences(tables: dict, arm: str, reference: str, out: str | Path,
+                            patients: list[str] | None = None, metric: str = "auc") -> Path:
+    """Per-patient metric difference (arm minus reference), one panel per model, coloured by patient set."""
+    models = sorted({m for (a, m) in tables if a == arm and (reference, m) in tables})
+    if not models:
+        raise ValueError(f"no model has tables for both '{arm}' and '{reference}'")
+    diffs = {}
+    for model in models:
+        diff = (tables[(arm, model)][metric] - tables[(reference, model)][metric]).dropna()
+        if patients is not None:
+            diff = diff.reindex([p for p in patients if p in diff.index]).dropna()
+        diffs[model] = diff
+    n_max = max(len(d) for d in diffs.values())
+    stacked = n_max > 12  # side by side would be an unreadably wide strip
+    if stacked:
+        fig, axes = plt.subplots(len(models), 1, figsize=(max(7.5, 0.45 * n_max + 2.0), 3.3 * len(models)),
+                                 sharey=True, squeeze=False)
+        panels = axes[:, 0]
+    else:
+        fig, axes = plt.subplots(1, len(models), figsize=(max(5.0, 0.5 * n_max + 2.5) * len(models), 4.2),
+                                 sharey=True, squeeze=False)
+        panels = axes[0]
+    present = set()
+    for ax, model in zip(panels, models):
+        diff = diffs[model]
+        groups = [patient_group(p) for p in diff.index]
+        present.update(groups)
+        ax.bar(range(len(diff)), diff.to_numpy(), color=[GROUP_COLORS[g] for g in groups])
+        ax.axhline(0, color="k", lw=0.8)
+        ax.axhline(float(diff.mean()), color="r", lw=1, ls="--")
+        ax.set_xticks(range(len(diff)), list(diff.index), rotation=60, fontsize=8)
+        ax.set_title(f"{model.upper()} (mean {diff.mean():+.3f}, dashed)")
+    label = f"{metric.upper()} difference:\n{pretty_arm(arm)} minus {pretty_arm(reference)}"
+    panels[0].set_ylabel(label, fontsize=8)
+    if stacked:
+        for ax in panels[1:]:
+            ax.set_ylabel(label, fontsize=8)
+    handles = [Line2D([0], [0], marker="s", ls="", color=GROUP_COLORS[g], label=GROUP_LABELS[g])
+               for g in ("dev", "eval", "fresh") if g in present]
+    panels[0].legend(handles=handles, fontsize=7, loc="best")
+    return _save(fig, out)
+
+
+def _stage_color(stage: str) -> str:
+    low = stage.lower()
+    for key in ("kalman", "nlms", "rls"):
+        if key in low:
+            return COLORS[key]
+    return COLORS["raw"]  # fixed preprocessing stages
+
+
+def fig_cost(hardware: pd.DataFrame, out: str | Path, column: str = "ops_per_sample_as_implemented") -> Path:
+    """Operations per sample and channel by stage (log scale), annotated with the state size."""
+    data = hardware.sort_values(column).reset_index(drop=True)
+    fig, ax = plt.subplots(figsize=(8.0, 0.55 * len(data) + 1.6))
+    ax.barh(range(len(data)), data[column], color=[_stage_color(s) for s in data["stage"]])
+    ax.set_xscale("log")
+    ax.set_yticks(range(len(data)), list(data["stage"]), fontsize=8)
+    for i, row in data.iterrows():
+        ax.text(row[column] * 1.15, i, f"{row[column]:,.0f} ops, {row['state_bytes_per_channel_f64']:,.0f} B/ch",
+                va="center", fontsize=7)
+    ax.set_xlim(left=max(1.0, float(data[column].min()) / 2), right=float(data[column].max()) * 40)
+    ax.set_xlabel("operations per input sample per channel (as implemented, log scale)")
+    legend = (("adaptive stage: Kalman", COLORS["kalman"]), ("NLMS", COLORS["nlms"]), ("RLS", COLORS["rls"]),
+              ("fixed preprocessing", COLORS["raw"]))
+    ax.legend(handles=[Line2D([0], [0], marker="s", ls="", color=color, label=name) for name, color in legend],
+              fontsize=7, loc="lower right")
+    return _save(fig, out)
+
+
+def fig_event_tradeoff(event: pd.DataFrame, out: str | Path,
+                       title: str = "Event-level trade-off (upper left is better)") -> Path:
     """Seizure detection rate vs false alarms per hour for each arm and model."""
     rows = []
     for (arm, model), g in event.groupby(["arm", "model"]):
@@ -223,7 +324,7 @@ def fig_event_tradeoff(event: pd.DataFrame, out: str | Path) -> Path:
     ax.legend(handles=arm_handles + model_handles, fontsize=8, loc="lower right")
     ax.set_xlabel("False alarms per hour (mean over patients)")
     ax.set_ylabel("Fraction of seizures detected")
-    ax.set_title("Event-level trade-off (upper left is better)")
+    ax.set_title(title, fontsize=10)
     ax.set_ylim(0, 1.05)
     ax.margins(x=0.1)
     return _save(fig, out)
