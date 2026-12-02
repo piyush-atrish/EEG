@@ -335,3 +335,26 @@ Short, dated record of design choices that the final report must state explicitl
   calibration windows (the first 300 interictal windows) from scoring, whereas the earlier raw and
   Kalman draws scored all windows, so the comparison is approximate; the margin of 0.05 is read with
   that in mind.
+
+## 2026-11-30 · Standardised-arm label-shuffle result and the reading rule applied
+
+- Valid rerun (`--arm subject_standardised --seeds 10 11 12`; the standardised features differ from the raw
+  ones, as they must): SVM 0.400 / 0.458 / 0.435, RF 0.423 / 0.589 / 0.456; mean 0.460. All within the
+  0.35-0.65 band. The log has 24 + 6 rows and no duplicates.
+- **Same seeds 10-12, mean null AUC:** raw 0.453, Kalman 0.379, standardised 0.460.
+- **Reading rule of 2026-11-28 applied:** the standardised mean is 0.081 above the Kalman mean, i.e. more than
+  0.05, so a possible bias against the Kalman arm of that size is stated in the report.
+- **Detail that goes with it:** the whole gap comes from seed 11 (held-out chb03, chb19, chb22), where the
+  Kalman features gave 0.243 (SVM) and 0.302 (RF) against 0.458 / 0.589 for standardised and 0.461 / 0.530
+  for raw features. In the other four draws the arms differ by -0.037 to +0.025, and without seed 11 the
+  means are raw 0.432, Kalman 0.432, standardised 0.428. On chb03, chb19 and chb22 the real-label AUC
+  differences between Kalman and standardised are within 0.04 of zero (chb19 +0.005 RF / -0.003 SVM, chb22
+  +0.004 / +0.039), so the real data give no sign of a disadvantage on those patients.
+- **All 30 draws:** mean 0.451, SD 0.085, range 0.24-0.61, none above 0.61; 4 outside the band, all below
+  0.5; 22 of 29 below 0.5 (one tie), two-sided sign test p 0.008 (optimistic, because draws share patients).
+  By arm: raw 0.474 (12 draws), Kalman 0.423 (12), standardised 0.460 (6). The downward offset is present in
+  all three arms; its cause is unknown. Caveat: the standardised arm excludes its calibration windows from
+  scoring, whereas the raw and Kalman draws scored all windows.
+- **Conclusion for the report:** no inflation (no sign of leakage); a small unexplained downward offset of the
+  chance-level AUC in every arm; a possible bias against the Kalman arm of up to about 0.08, caused by a
+  single draw. The primary result is reported unchanged.

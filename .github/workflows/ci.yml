@@ -20,7 +20,7 @@ jobs:
           pip install -r requirements.txt
           pip install -e .
       - name: Lint
-        run: ruff check src tests scripts
+        run: ruff check src tests scripts tools
       - name: Unit tests (synthetic data only)
         run: python -m pytest -q -m "not integration and not needs_data"
       - name: Integration tests (synthetic data only)
