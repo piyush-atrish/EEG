@@ -1,7 +1,8 @@
 # Adaptive filtering stage: design note (chunk 2.1)
 
-Status: DRAFT for review. Nothing below is implemented yet. Once agreed, the decisions
-here are copied into `docs/decisions.md` and frozen before any tuning starts.
+Status: **implemented (Milestone 2).** The decisions in section 9 were approved on 2026-11-15
+(`docs/decisions.md`). The text below is the design as agreed; section 5 records the change of the
+preservation criterion on 2026-11-21 and section 10 the outcome.
 
 ## 1. Goal and non-goals
 
@@ -65,7 +66,7 @@ normalises itself. The ratio q/r sets the adaptation speed.
 | NLMS | step size mu | 0.001, 0.005, 0.02 | converges in roughly L/mu samples |
 | RLS | filter length L | 8, 16 | |
 | RLS | forgetting factor lambda | 0.999, 0.9995, 0.9999 | memory 1/(1-lambda): 4 s, 8 s, 39 s |
-| Kalman | q/r | 1e-4, 1e-3, 1e-2 | |
+| Kalman | q/r | 1e-5, 3e-5, 1e-4, 1e-3, 1e-2 (frozen: 3e-5) | |
 
 Rules to protect the seizure: input power below a small epsilon skips the update (flat
 channels must not blow up the RLS covariance), the RLS covariance is symmetrised and capped,
@@ -87,8 +88,11 @@ the first one:
   subject-standardised and adaptive features.
 - **M2, contrast kept:** within-patient seizure vs non-seizure separation (per-feature AUC,
   averaged over patients). It must not drop materially versus raw.
-- **Synthetic seizure-preservation test (chunk 2.6):** a spike-wave burst injected into
-  synthetic background must keep at least half of its power contrast at the chosen settings.
+- **Synthetic seizure-preservation test (chunk 2.6):** a spike-wave or rhythmic burst injected into
+  synthetic background must keep at least **85% of its feature separability** in the worst case.
+  *Changed on 2026-11-21:* the first version required half of the broadband power contrast, which
+  penalised whitening filters (NLMS, RLS) for a property the classifier does not use; power contrast
+  is still reported as a diagnostic.
 
 A setting only proceeds to a classifier run if M1 improves and M2 and the synthetic test hold.
 
@@ -116,9 +120,21 @@ realistic expectation. The predictor-based filters could help more or could hurt
 rhythms). A negative or mixed result is still a valid, reportable finding and the write-up is
 planned that way.
 
-## 9. Decisions needed from you
+## 9. Decisions (approved 2026-11-15)
 
 1. Approve the **temporal predictor (whitening)** formulation for NLMS and RLS as the primary
    design, with the spatial variant only as a later ablation.
 2. Approve **per-case state carried across files** with the 60 s warm start.
 3. Approve the **dev/evaluation split** in section 6.
+
+## 10. Outcome
+
+- 13 of the 20 grid settings passed the preservation screen; the pilot on the development patients
+  froze the **Kalman gain tracker, q/r = 3e-5** on 2026-11-23, before any evaluation patient was scored.
+- NLMS (L = 8, mu = 0.005) and RLS (L = 8, lambda = 0.9999) were run on ten patients for completeness and
+  did not help (they lowered Random Forest AUC).
+- Pre-specified confirmatory test on eight fresh patients: **no evidence** that the Kalman stage differs
+  from per-patient standardisation (AUC difference RF -0.023, SVM -0.031). Section 8 expected at most a
+  modest gain over arm 1 and allowed a negative or mixed result; the outcome is a null result: the gain
+  tracker is comparable to arm 1, with no demonstrated gain.
+- The full record is in `docs/decisions.md` and in the final report (Sections 5.8 to 5.11).
