@@ -1,7 +1,7 @@
 # --- Project data and generated artifacts (configs/config.yaml -> paths.*) ---
 # Everything under data/ is generated or downloaded, never committed. results/predictions
 # and results/logs are also generated (git-ignored); results/tables and results/figures
-# ARE committed (Member C's Step 12 deliverables), so they must NOT be ignored here.
+# ARE committed (report tables and figures), so they must NOT be ignored here.
 #
 # Pattern note: a plain "data/" or "results/" line would make .gitkeep un-ignoring
 # impossible below, and would also block results/tables and results/figures. So:
@@ -21,7 +21,7 @@ results/logs/**
 *.parquet
 *.h5
 
-# --- Model / evaluation artifacts (Member C, Section evaluation.*) ---
+# --- Model / evaluation artifacts ---
 *.joblib
 *.pkl
 *.pickle

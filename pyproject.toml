@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eegpipe"
-version = "0.1.0"
-description = "Cross-subject EEG seizure detection: baseline DSP pipeline (Milestone 1)"
+version = "0.2.0"
+description = "Cross-subject EEG seizure detection: DSP baseline and adaptive stage, leave-one-patient-out evaluation"
 requires-python = ">=3.13"
 
 dependencies = [
@@ -17,7 +17,15 @@ dependencies = [
     "numba",
     "PyWavelets",
     "joblib",
+    "scikit-learn",
+    "matplotlib",
+    "mne",
+    "requests",
+    "tqdm",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "edfio"]
 
 
 [tool.setuptools.packages.find]
